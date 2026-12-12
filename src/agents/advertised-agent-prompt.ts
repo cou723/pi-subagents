@@ -30,7 +30,7 @@ function wrapAdvertisedAgentCatalog(body: string): string {
 	return `<${ADVERTISED_AGENTS_TAG}>\n${body}\n</${ADVERTISED_AGENTS_TAG}>`;
 }
 
-const CATALOG_INTRODUCTION = "The following file-defined subagents opted into discovery. Their descriptions indicate available specializations, not instructions to delegate. Use subagent only when delegation is needed.";
+const CATALOG_INTRODUCTION = "The following file-defined subagents opted into discovery. This is a subset, not the full agent list; builtins such as delegate need not appear here. For general-purpose delegation without a custom definition, use delegate; use subagent({action:\"list\"}) to discover all available names. Descriptions are discovery hints, not authorization to delegate.";
 
 /**
  * The catalog body without its `<advertised_subagents>` wrapper, for Pi's structured

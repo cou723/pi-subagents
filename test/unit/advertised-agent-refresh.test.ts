@@ -77,7 +77,7 @@ it("emits bounded file-only snapshots, refreshes through management, and perform
 			let prompt = await noIo(() => emit());
 			assert.match(prompt, /<name>specialist<\/name>/);
 			assert.doesNotMatch(prompt, /hidden-/);
-			assert.match(prompt, /^The following file-defined subagents opted into discovery\..*Use subagent only when delegation is needed\.$/m);
+			assert.match(prompt, /^The following file-defined subagents opted into discovery\..*Descriptions are discovery hints, not authorization to delegate\.$/m);
 			assert.equal(await noIo(() => emit(prompt, ["read"])), "base");
 			const ceiling = registerSubagentCapabilityCeiling({ sessionId: "advertised-test", source: "test", ceiling: { allowedAgents: [] } });
 			assert.equal(await noIo(() => emit(prompt)), "base");
@@ -149,7 +149,7 @@ it("emits bounded file-only snapshots, refreshes through management, and perform
 			assert.ok(Buffer.byteLength(catalog) <= 12288);
 			assert.doesNotMatch(catalog, /<name>[ab]/);
 			assert.match(catalog, /&lt;&gt;&amp;&quot;/);
-			assert.match(catalog, /not instructions to delegate/);
+			assert.match(catalog, /not authorization to delegate/);
 			assert.match(catalog, /🦜界/);
 			assert.doesNotMatch(catalog, /�/);
 			assert.match(catalog, /<name>pkg\.opt-\d+<\/name>/);

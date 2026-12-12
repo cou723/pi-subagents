@@ -62,7 +62,8 @@ describe("registered subagent tool description", () => {
 
 	it("states the authorization rule exactly once across the description and snippet", () => {
 		const prompt = `${DEFAULT_SUBAGENT_TOOL_DESCRIPTION}\n${SUBAGENT_TOOL_PROMPT_SNIPPET}`;
-		assert.equal(prompt.match(/operator|authori[sz]/gi)?.length, 2, prompt);
+		// cou723 fork: 冒頭の「Agent selection (only when delegation is authorized)」が 1 回加わる。
+		assert.equal(prompt.match(/operator|authori[sz]/gi)?.length, 3, prompt);
 	});
 
 	it("keeps call shapes, discovery and safety rules in every built-in mode", () => {

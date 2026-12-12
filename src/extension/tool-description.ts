@@ -23,7 +23,13 @@ export const SUBAGENT_SAFETY_GUIDANCE = `SAFETY-CRITICAL SUBAGENT GUIDANCE:
 const scriptCalls = "One child: {agent,task}. Independent parallel children: {workflow:\"parallel\",args:{tasks:[{agent,task},...]}}. Dependent multi-step work: exactly one top-level subagent workflow call with async:true; write one ```js workflow block in this reply, then call subagent({workflow:true}); children launch only inside it.";
 const structuredCalls = "One child: {agent,task}. Parallel: tasks:[{agent,task},...]. In order: chain:[{agent,task?,as?} or {parallel:[{agent,task},...]}]; step tasks can use {task}, {previous} and {outputs.name}. Use exactly one top-level subagent chain or tasks call with async:true.";
 
-const essentials = (on: FeatureText) => `${on("workflow-scripts", scriptCalls, structuredCalls)}
+const essentials = (on: FeatureText) => `Agent selection (only when delegation is authorized):
+For general-purpose delegation without a custom agent definition, use builtin delegate: {agent:"delegate",task:"...",options:{context:"fresh"}}.
+advertised_subagents is an opt-in subset, not the full agent list. Advertised agents can be launched directly; use {action:"list"} to discover other available names. Unregistered names fail; they do not create agents automatically.
+options.context:"fresh" starts without parent conversation history; "fork" inherits it. Context separation does not isolate files; use worktree:true for concurrent writers.
+Builtin delegate inherits the parent model by default, but uses its own tool allowlist; parent extension tools are not automatically inherited.
+
+${on("workflow-scripts", scriptCalls, structuredCalls)}
 Management: {action,id?,options:{...}}; fields not in this schema go in options.
 Launch agents by name and pass models as exact provider/id; an unknown agent or model returns the valid choices.
 Details: guide workflows/recommended-orchestration-pattern (async, review, failure recovery), ${on("workflow-scripts", "guide workflows/scripted-workflows, ")}guide tool-reference/retained-children, guide tool-reference/external-cli-agent-profiles.
