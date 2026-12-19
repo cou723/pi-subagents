@@ -6,7 +6,7 @@ import { Type } from "typebox";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import packageJson from "../../package.json" with { type: "json" };
-import { encodeHerdrPiFrame, HERDR_PI_MAX_ACCEPTANCE_PROMPT_BYTES, HERDR_PI_MAX_FRAME_BYTES, HERDR_PI_PROTOCOL, HERDR_PI_RUN_ENV, HERDR_PI_RUNTIME_DIR_ENV, HerdrPiFrameDecoder, validateHerdrPiRunId, type HerdrPiFrame } from "../runs/shared/herdr-pi-protocol.ts";
+import { encodeHerdrPiFrame, HERDR_PI_MAX_ACCEPTANCE_PROMPT_BYTES, HERDR_PI_MAX_FRAME_BYTES, HERDR_PI_PROTOCOL, HERDR_PI_REQUIRED_EXTENSIONS_ENV, HERDR_PI_RUN_ENV, HERDR_PI_RUNTIME_DIR_ENV, HerdrPiFrameDecoder, validateHerdrPiRunId, type HerdrPiFrame } from "../runs/shared/herdr-pi-protocol.ts";
 import { discoverAgents } from "../agents/agents.ts";
 import { buildSkillInjection, resolveSkills } from "../agents/skills.ts";
 import { buildAgentMemoryInjection } from "../agents/agent-memory.ts";
@@ -15,6 +15,7 @@ import { rewriteSubagentPrompt } from "../runs/shared/subagent-prompt-runtime.ts
 import { assertNoToolModifierEntries } from "../runs/shared/child-tool-plan.ts";
 import { resolveExistingReadPaths } from "../shared/settings.ts";
 import { MODEL_ONLY_TOOL } from "../shared/extension-context.ts";
+import { loadedRequiredExtensionIds, snapshotRequiredChildExtensions } from "../shared/required-child-extensions.ts";
 import { captureWatchdogDiffBaseline, createWatchdogDiffTool, WATCHDOG_DIFF_TOOL_NAME } from "../watchdog/diff-tool.ts";
 
 interface PendingRequest { operation: "prompt" | "steer" | "follow-up" | "abort" | "supervisor-reply"; text?: string; supervisorId?: string; error?: string }
@@ -82,6 +83,9 @@ export default function registerHerdrPiBridge(pi: ExtensionAPI): void {
 	const runId = validateHerdrPiRunId(process.env[HERDR_PI_RUN_ENV]);
 	const runDir = process.env[HERDR_PI_RUNTIME_DIR_ENV];
 	if (!runDir || !path.isAbsolute(runDir) || fs.lstatSync(runDir).isSymbolicLink()) throw new Error("Herdr bridge runtime directory was not authoritatively provisioned.");
+	// Set only for a pane started with host-mandatory extensions. Malformed means the host and this child disagree, so the bridge never starts.
+	const requiredEnv = process.env[HERDR_PI_REQUIRED_EXTENSIONS_ENV];
+	const requiredExtensions = requiredEnv === undefined ? undefined : snapshotRequiredChildExtensions(JSON.parse(requiredEnv), "Herdr required child extensions");
 	const socketPath = path.join(runDir, "bridge.sock");
 	const manifestPath = path.join(runDir, "manifest.json");
 	// An in-process SDK session (createAgentSession without a resourceLoader) runs this factory again in the same child and may
@@ -105,7 +109,9 @@ export default function registerHerdrPiBridge(pi: ExtensionAPI): void {
 		if (!client || client.destroyed) return;
 		client.write(encodeHerdrPiFrame(record));
 	};
-	const sendReady = (ctx: BridgeContext) => send({ type: "ready", packageVersion: packageJson.version, nativeSessionId, sessionFile: ctx.sessionManager?.getSessionFile?.(), cwd: process.cwd(), tools: pi.getActiveTools(), model: ctx.model?.provider && ctx.model.id ? `${ctx.model.provider}/${ctx.model.id}` : undefined, configured, activeRequestId, evidenceCursor, evidenceFloor: journal[0]?.cursor ?? evidenceCursor + 1, initialGit: gitEvidence(process.cwd()) });
+	// Pi lists no loaded extensions, so a required extension counts as loaded when a command or tool it registered names its file.
+	const loadedExtensionPaths = () => [...pi.getCommands().flatMap((command) => command.source === "extension" ? [command.sourceInfo.path] : []), ...pi.getAllTools().map((tool) => tool.sourceInfo.path)];
+	const sendReady = (ctx: BridgeContext) => send({ type: "ready", ...(requiredExtensions ? { extensionIds: loadedRequiredExtensionIds(requiredExtensions, loadedExtensionPaths()) } : {}), packageVersion: packageJson.version, nativeSessionId, sessionFile: ctx.sessionManager?.getSessionFile?.(), cwd: process.cwd(), tools: pi.getActiveTools(), model: ctx.model?.provider && ctx.model.id ? `${ctx.model.provider}/${ctx.model.id}` : undefined, configured, activeRequestId, evidenceCursor, evidenceFloor: journal[0]?.cursor ?? evidenceCursor + 1, initialGit: gitEvidence(process.cwd()) });
 	const sessionId = (ctx: BridgeContext) => ctx.sessionManager?.getSessionId?.();
 
 	pi.registerTool({

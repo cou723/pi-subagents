@@ -9,7 +9,7 @@ import type { ChildSessionLaunch } from "../../src/runs/shared/child-session.ts"
 import { resolveMachinePlacement } from "../../src/runs/shared/herdr-machine.ts";
 import { localMachineAccess } from "../../src/runs/shared/local-machine-access.ts";
 import { HerdrPlacedRunOwner } from "../../src/runs/shared/herdr-pane-host.ts";
-import { HERDR_PI_MODE_ENV, HERDR_PI_RUN_ENV, HERDR_PI_RUNTIME_DIR_ENV } from "../../src/runs/shared/herdr-pi-protocol.ts";
+import { HERDR_PI_MODE_ENV, HERDR_PI_REQUIRED_EXTENSIONS_ENV, HERDR_PI_RUN_ENV, HERDR_PI_RUNTIME_DIR_ENV } from "../../src/runs/shared/herdr-pi-protocol.ts";
 import { createHerdrPiSession, HerdrPiSession } from "../../src/runs/shared/herdr-placed-run.ts";
 import { withHerdrPaneAllocationLock } from "../../src/runs/shared/placement-host.ts";
 import type { HerdrLocalMachineReference } from "../../src/shared/types.ts";
@@ -127,6 +127,54 @@ describe("Herdr placement on this machine (machine 'local' in Herdr)", { skip: p
 			const { runtimeDir: _runtimeDir, runId: _runId, agentName: _agentName, ...identity } = child.identity;
 			assert.deepEqual(identity, { machineId: "local", target: "local", session: null, workspaceId: "w1", tabId: "t1", paneId: "p1", terminalId: "term1", nativeSessionId: "native", cwd });
 		} finally { await child?.dispose(); handlers.get("session_shutdown")?.(); restorePane(); }
+	});
+
+	describe("mandatory host extensions", () => {
+		const ids = ["policy", "review"] as const;
+		// The pane's pi is this process, started with the bridge's environment. `loaded` is what its extensions registered.
+		async function place(loaded: string[]) {
+			const cwd = process.cwd(), machine: HerdrLocalMachineReference = { provider: "herdr", id: "local", socket, cwd };
+			const files = ids.map((id) => { const file = path.join(dir, `${id}.mjs`); fs.writeFileSync(file, "export default () => {};\n"); return { id, path: fs.realpathSync(file), requireForAllRunners: true as const }; });
+			const handlers = new Map<string, Function>(), pi = { registerTool() {}, registerCommand() {}, on(name: string, handler: Function) { handlers.set(name, handler); }, getActiveTools: () => ["read"], setActiveTools() {}, getCommands: () => loaded.map((name) => ({ name, source: "extension", sourceInfo: { path: path.join(dir, `${name}.mjs`) } })), getAllTools: () => [{ name: "read", sourceInfo: { path: "builtin:read" } }] };
+			let restorePane = () => {}; let paneEnv: Record<string, string> = {};
+			onAgentStart = (created) => {
+				paneEnv = created.env as Record<string, string>;
+				restorePane = withEnv(Object.fromEntries([HERDR_PI_MODE_ENV, HERDR_PI_RUN_ENV, HERDR_PI_RUNTIME_DIR_ENV, HERDR_PI_REQUIRED_EXTENSIONS_ENV].map((name) => [name, paneEnv[name]!])));
+				registerHerdrPiBridge(pi as never);
+				handlers.get("session_start")?.({}, { sessionManager: { getSessionId: () => "native", getSessionFile: () => "/local/session" }, model: { provider: "p", id: "m" }, isIdle: () => true, hasPendingMessages: () => false });
+			};
+			const launch: ChildSessionLaunch = { cwd, machine, remoteResources: { agent: "worker", toolCeiling: ["read"] }, storage: { kind: "memory" }, extensionPaths: files.map((file) => file.path), requiredExtensions: files, ambientExtensions: true, hooks: [], noSkills: true, noContextFiles: true, tools: ["read"], runtime: { ...runtime, runId: "run_herdrrequired", requiredExtensions: files } };
+			return { launch, files, cleanup: () => { handlers.get("session_shutdown")?.(); restorePane(); }, paneEnv: () => paneEnv };
+		}
+
+		it("starts the pane's pi with -e for each required path, names them in its environment, and accepts a child that reports them all", async () => {
+			const placed = await place([...ids]); let child: Awaited<ReturnType<typeof createHerdrPiSession>> | undefined;
+			try {
+				child = await createHerdrPiSession(placed.launch);
+				const started = requests.find((request) => request.method === "agent.start")!.params;
+				assert.deepEqual(started.args, ["--no-skills", "--no-prompt-templates", "--no-context-files", "-e", placed.files[0]!.path, "-e", placed.files[1]!.path]);
+				assert.deepEqual(JSON.parse(placed.paneEnv()[HERDR_PI_REQUIRED_EXTENSIONS_ENV]!), placed.files.map(({ id, path: extensionPath }) => ({ id, path: extensionPath })));
+			} finally { await child?.dispose(); placed.cleanup(); }
+		});
+
+		it("closes the pane without configuring or prompting a child that did not report every required extension", async () => {
+			const placed = await place(["policy"]);
+			try {
+				await assert.rejects(createHerdrPiSession(placed.launch), /did not report the required child extensions \(review\) as loaded.*closed before it received a task/su);
+				assert.deepEqual(requests.filter((request) => request.method === "pane.close").map((request) => request.params.pane_id), ["p1"]);
+				assert.equal(requests.some((request) => request.method === "agent.prompt" || request.method === "pane.send_text"), false);
+			} finally { placed.cleanup(); }
+		});
+
+		it("never starts a bridge whose required-extension list is malformed", () => {
+			const restoreEnv = withEnv({ [HERDR_PI_RUN_ENV]: "run_malformed01", [HERDR_PI_RUNTIME_DIR_ENV]: dir, [HERDR_PI_REQUIRED_EXTENSIONS_ENV]: JSON.stringify([{ id: "policy" }]) });
+			try { assert.throws(() => registerHerdrPiBridge({} as never), /Herdr required child extensions 'policy' requires an absolute non-empty path/u); } finally { restoreEnv(); }
+		});
+
+		it("refuses a child whose pi never reports extension ids at all", async () => {
+			const placed = await place([]);
+			try { await assert.rejects(createHerdrPiSession(placed.launch), /did not report the required child extensions \(policy, review\)/u); } finally { placed.cleanup(); }
+		});
 	});
 
 	it("resolves 'local' to this pane's Herdr server, Herdr over Rex, and refuses outside both before anything starts", () => {

@@ -6,6 +6,8 @@ export const HERDR_PI_MAX_ACCEPTANCE_PROMPT_BYTES = 256 * 1024;
 export const HERDR_PI_MODE_ENV = "PI_SUBAGENTS_HERDR_BRIDGE";
 export const HERDR_PI_RUN_ENV = "PI_SUBAGENTS_HERDR_RUN_ID";
 export const HERDR_PI_RUNTIME_DIR_ENV = "PI_SUBAGENTS_HERDR_RUNTIME_DIR";
+/** JSON `[{ id, path }]` of the host-mandatory extensions the pane's pi was started with; the bridge reports which of them loaded. */
+export const HERDR_PI_REQUIRED_EXTENSIONS_ENV = "PI_SUBAGENTS_HERDR_REQUIRED_EXTENSIONS";
 const SAFE_ID = /^[A-Za-z0-9_-]{8,96}$/u;
 
 export function validateHerdrPiRunId(value: unknown): string {

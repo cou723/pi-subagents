@@ -88,12 +88,15 @@ export function resolveRequiredChildExtensions(sessionId: string | undefined): R
 	return registry().bySession.get(sessionId) ?? EMPTY_SNAPSHOT;
 }
 
-/** Reject a non-native runner or machine placement when any given snapshot has a `requireForAllRunners` entry. */
+/** The machine name that puts a child in a pane on this machine, where the host's extension paths exist and can be passed with `pi -e`. */
+export const SAME_MACHINE_PLACEMENT = "local";
+
+/** Reject a non-native runner or a machine placement away from this machine when any given snapshot has a `requireForAllRunners` entry. */
 export function assertRequiredChildExtensionsAdmitted(snapshots: ReadonlyArray<RequiredChildExtensionSnapshot | undefined>, launch: { agent: string; runnerType?: string; machine?: string }): void {
 	const ids = [...new Set(snapshots.flatMap((snapshot) => snapshot ?? []).filter((entry) => entry.requireForAllRunners).map((entry) => entry.id))];
 	if (ids.length === 0) return;
-	const route = launch.machine ? `machine '${launch.machine}'` : launch.runnerType !== undefined && launch.runnerType !== "pi" ? `runner.type='${launch.runnerType}'` : undefined;
-	if (route) throw new Error(`Agent '${launch.agent}' cannot run on ${route}: the host requires child extensions (${ids.join(", ")}) for every runner, and only local native Pi children load them.`);
+	const route = launch.machine && launch.machine !== SAME_MACHINE_PLACEMENT ? `machine '${launch.machine}'` : launch.runnerType !== undefined && launch.runnerType !== "pi" ? `runner.type='${launch.runnerType}'` : undefined;
+	if (route) throw new Error(`Agent '${launch.agent}' cannot run on ${route}: the host requires child extensions (${ids.join(", ")}) for every runner, and only native Pi children on this machine load them.`);
 }
 
 function childExtensionFileIdentity(extensionPath: string): string | undefined {
@@ -117,6 +120,27 @@ export function createRequiredChildExtensionIdentity(requiredPaths: Iterable<str
 		aliases.set(extensionPath, identity);
 		return identity;
 	};
+}
+
+/**
+ * Ids of the required extensions whose file one of `loadedPaths` names. A placed child reports the source paths of the
+ * commands and tools its extensions registered; a path matches by file identity, so a symlink or another spelling of the
+ * required file counts. A required extension that registers neither a command nor a tool leaves no path to report.
+ */
+export function loadedRequiredExtensionIds(required: RequiredChildExtensionSnapshot, loadedPaths: Iterable<string>): string[] {
+	const identityOf = createRequiredChildExtensionIdentity(required.map(({ path: extensionPath }) => extensionPath));
+	const loaded = new Set<string>();
+	for (const loadedPath of loadedPaths) {
+		const identity = identityOf(loadedPath);
+		if (identity !== undefined) loaded.add(identity);
+	}
+	return required.filter(({ path: extensionPath }) => loaded.has(identityOf(extensionPath)!)).map(({ id }) => id);
+}
+
+/** Ids in `required` that `reported` (the child's untrusted `extensionIds`) does not name; anything but an array of strings reports nothing. */
+export function missingRequiredExtensionIds(required: RequiredChildExtensionSnapshot, reported: unknown): string[] {
+	const named = new Set(Array.isArray(reported) ? reported.filter((id): id is string => typeof id === "string") : []);
+	return required.filter(({ id }) => !named.has(id)).map(({ id }) => id);
 }
 
 export function hasMandatoryRequiredChildExtensions(snapshot: RequiredChildExtensionSnapshot | undefined): snapshot is RequiredChildExtensionSnapshot {

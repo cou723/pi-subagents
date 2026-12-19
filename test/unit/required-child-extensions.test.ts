@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { registerRequiredChildExtensions } from "../../src/api/required-child-extensions.ts";
-import { assertRequiredChildExtensionsAdmitted, resolveRequiredChildExtensions, snapshotRequiredChildExtensions } from "../../src/shared/required-child-extensions.ts";
+import { assertRequiredChildExtensionsAdmitted, loadedRequiredExtensionIds, missingRequiredExtensionIds, resolveRequiredChildExtensions, snapshotRequiredChildExtensions } from "../../src/shared/required-child-extensions.ts";
 import { buildInProcessChildLaunch } from "../../src/runs/shared/child-launch.ts";
 import { resolvePiLaunchToolPlan } from "../../src/runs/shared/child-tool-plan.ts";
 import { buildRunnerChildLaunch } from "../../src/runs/background/runner-child-launch.ts";
@@ -275,5 +275,36 @@ describe("require-for-all-runners admission", () => {
 		assert.throws(() => assertRequiredChildExtensionsAdmitted([optIn], { agent: "worker", runnerType: "external-cli" }), /requires child extensions \(policy\) for every runner/);
 		assert.throws(() => assertRequiredChildExtensionsAdmitted([optIn], { agent: "worker", runnerType: "external-job" }), /cannot run on runner.type='external-job'/);
 		assert.throws(() => assertRequiredChildExtensionsAdmitted([optIn], { agent: "worker", runnerType: "pi", machine: "workmac" }), /cannot run on machine 'workmac'/);
+	});
+
+	it("admits machine 'local' (a pane on this machine can be given the paths) but nothing else off the native route", () => {
+		const optIn = snapshotRequiredChildExtensions([{ id: "policy", path: "/tmp/policy.mjs", requireForAllRunners: true }], "requiredExtensions");
+		assertRequiredChildExtensionsAdmitted([optIn], { agent: "worker", runnerType: "pi", machine: "local" });
+		assertRequiredChildExtensionsAdmitted([optIn], { agent: "worker", machine: "local" });
+		assert.throws(() => assertRequiredChildExtensionsAdmitted([optIn], { agent: "worker", runnerType: "external-cli", machine: "local" }), /cannot run on runner.type='external-cli'/);
+		assert.throws(() => assertRequiredChildExtensionsAdmitted([optIn], { agent: "worker", runnerType: "pi", machine: "Local" }), /cannot run on machine 'Local'/);
+	});
+
+	it("reports a required extension as loaded only when a registered command or tool names its file, however the path is spelled", () => {
+		const { dir, file } = fixture();
+		try {
+			const alias = path.join(dir, "alias.mjs");
+			fs.symlinkSync(file, alias);
+			const other = path.join(dir, "other.mjs");
+			fs.writeFileSync(other, "export default () => {};\n");
+			const required = snapshotRequiredChildExtensions([{ id: "policy", path: fs.realpathSync(file) }, { id: "review", path: fs.realpathSync(other) }], "requiredExtensions");
+			assert.deepEqual(loadedRequiredExtensionIds(required, []), []);
+			assert.deepEqual(loadedRequiredExtensionIds(required, ["builtin:read", path.join(dir, "missing.mjs"), "relative.mjs"]), []);
+			assert.deepEqual(loadedRequiredExtensionIds(required, [alias]), ["policy"]);
+			assert.deepEqual(loadedRequiredExtensionIds(required, [other, alias]), ["policy", "review"]);
+		} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+	});
+
+	it("names every required extension the child did not report, and treats a malformed report as nothing reported", () => {
+		const required = snapshotRequiredChildExtensions([{ id: "policy", path: "/tmp/policy.mjs" }, { id: "review", path: "/tmp/review.mjs" }], "requiredExtensions");
+		assert.deepEqual(missingRequiredExtensionIds(required, ["policy", "review"]), []);
+		assert.deepEqual(missingRequiredExtensionIds(required, ["review", "extra"]), ["policy"]);
+		for (const reported of [undefined, null, "policy", { 0: "policy" }, [1, 2], [["policy"]]]) assert.deepEqual(missingRequiredExtensionIds(required, reported), ["policy", "review"]);
+		assert.deepEqual(missingRequiredExtensionIds([], undefined), []);
 	});
 });

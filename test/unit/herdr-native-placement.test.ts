@@ -89,6 +89,35 @@ describe("pane-native Herdr placement public contracts", { skip: process.platfor
 		assert.throws(() => serializeHerdrPiLaunch(placed([{ id: "policy", path: extensionPath, requireForAllRunners: true }])), /cannot transfer local extension paths/u);
 	});
 
+	describe("mandatory required child extensions on a pane on this machine", () => {
+		const localMachine = { provider: "herdr" as const, id: "local" as const, socket: "/tmp/herdr-local.sock", cwd: "/local/repo" };
+		const rexLocalMachine = { provider: "rex" as const, id: "local" as const, session: "session:work", cwd: "/local/repo" };
+		const policyPath = fs.realpathSync(new URL(import.meta.url)), reviewPath = fs.realpathSync(new URL("../../package.json", import.meta.url));
+		const required = [{ id: "policy", path: policyPath, requireForAllRunners: true as const }, { id: "review", path: reviewPath, requireForAllRunners: true as const }];
+		const placedOn = (placement: typeof machine | typeof localMachine | typeof rexLocalMachine, requiredExtensions: typeof required | []) => buildRunnerChildLaunch({ agent: "worker", task: "inspect", machine: placement, cwd: placement.cwd, tools: ["read"], inheritProjectContext: true, inheritGlobalContext: true, inheritSkills: false, requiredExtensions }, { cwd: "/local/repo", id: "run-required-local", flatIndex: 0 }, { sessionEnabled: true, watchdogStatus() {} }).session;
+
+		it("hands the required paths to the pane's pi as -e, in order, and names them for the readiness check", () => {
+			for (const placement of [localMachine, rexLocalMachine]) {
+				const wire = serializeHerdrPiLaunch(placedOn(placement, required));
+				assert.deepEqual(wire.args, ["--no-skills", "--no-prompt-templates", "-e", policyPath, "-e", reviewPath]);
+				assert.deepEqual(wire.requiredExtensions, [{ id: "policy", path: policyPath }, { id: "review", path: reviewPath }]);
+			}
+		});
+
+		it("adds nothing when no extension is required", () => {
+			const wire = serializeHerdrPiLaunch(placedOn(localMachine, []));
+			assert.deepEqual(wire.args, ["--no-skills", "--no-prompt-templates"]);
+			assert.deepEqual(wire.requiredExtensions, []);
+		});
+
+		it("still refuses a pane away from this machine, an ordinary extension path, and a required contract that does not match the launch", () => {
+			assert.throws(() => serializeHerdrPiLaunch(placedOn(machine, required)), /cannot transfer local extension paths/u);
+			assert.throws(() => serializeHerdrPiLaunch({ ...placedOn(localMachine, required), extensionPaths: [policyPath, reviewPath, "/local/private.ts"] }), /cannot transfer local extension paths/u);
+			const built = placedOn(localMachine, required);
+			assert.throws(() => serializeHerdrPiLaunch({ ...built, runtime: { ...built.runtime, requiredExtensions: [{ id: "other", path: policyPath, requireForAllRunners: true }] } }), /required-extension contracts/u);
+		});
+	});
+
 	it("projects native Git evidence through the detached child result", async () => { const built = buildRunnerChildLaunch({ agent: "worker", task: "inspect", machine, cwd: machine.cwd, tools: ["read"], inheritProjectContext: true, inheritGlobalContext: true, inheritSkills: false }, { cwd: "/local/repo", id: "run-native-result", flatIndex: 0 }, { sessionEnabled: true, watchdogStatus() {} }); const listeners = new Set<(event: any) => void>(); const placed: ChildSession = { ...child, machineEvidence: { provider: "herdr", machineId: "m1", initial: { head: "a", dirty: false }, final: { head: "b", dirty: true } }, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }, async prompt() { const message = { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } } }; for (const listener of listeners) listener({ type: "message_end", message }); for (const listener of listeners) listener({ type: "agent_settled" }); } }; const result = await runChildSession({ factory: { async create() { return placed; }, async dispose() {} }, launch: built, prompt: "Task: inspect", appendChildEvent() {}, writeOutputLine() {} }); assert.deepEqual(result.nativeMachine, { provider: "herdr", machineId: "m1", initialGit: { head: "a", dirty: false }, finalGit: { head: "b", dirty: true } }); });
 
 	it("keeps native launch data-only and rejects local resources, callbacks, fork files, and nested delegation", () => {
