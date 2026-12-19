@@ -111,7 +111,7 @@ describe("Herdr placement on this machine (machine 'local' in Herdr)", { skip: p
 	it("places a native Pi child through the local server and its bridge, recorded as machine 'local'", async () => {
 		// The bridge runs in this process, so the pane's directory is this process's directory.
 		const cwd = process.cwd(), machine: HerdrLocalMachineReference = { provider: "herdr", id: "local", socket, cwd };
-		const handlers = new Map<string, Function>(), pi = { registerTool() {}, registerCommand() {}, on(name: string, handler: Function) { handlers.set(name, handler); }, getActiveTools: () => ["read"], setActiveTools() {} };
+		const handlers = new Map<string, Function>(), pi = { registerTool() {}, registerCommand() {}, appendEntry() {}, on(name: string, handler: Function) { handlers.set(name, handler); }, getActiveTools: () => ["read"], setActiveTools() {} };
 		let restorePane = () => {};
 		onAgentStart = (created) => {
 			const env = created.env as Record<string, string>;
@@ -135,7 +135,7 @@ describe("Herdr placement on this machine (machine 'local' in Herdr)", { skip: p
 		async function place(loaded: string[]) {
 			const cwd = process.cwd(), machine: HerdrLocalMachineReference = { provider: "herdr", id: "local", socket, cwd };
 			const files = ids.map((id) => { const file = path.join(dir, `${id}.mjs`); fs.writeFileSync(file, "export default () => {};\n"); return { id, path: fs.realpathSync(file), requireForAllRunners: true as const }; });
-			const handlers = new Map<string, Function>(), pi = { registerTool() {}, registerCommand() {}, on(name: string, handler: Function) { handlers.set(name, handler); }, getActiveTools: () => ["read"], setActiveTools() {}, getCommands: () => loaded.map((name) => ({ name, source: "extension", sourceInfo: { path: path.join(dir, `${name}.mjs`) } })), getAllTools: () => [{ name: "read", sourceInfo: { path: "builtin:read" } }] };
+			const handlers = new Map<string, Function>(), pi = { registerTool() {}, registerCommand() {}, appendEntry() {}, on(name: string, handler: Function) { handlers.set(name, handler); }, getActiveTools: () => ["read"], setActiveTools() {}, getCommands: () => loaded.map((name) => ({ name, source: "extension", sourceInfo: { path: path.join(dir, `${name}.mjs`) } })), getAllTools: () => [{ name: "read", sourceInfo: { path: "builtin:read" } }] };
 			let restorePane = () => {}; let paneEnv: Record<string, string> = {};
 			onAgentStart = (created) => {
 				paneEnv = created.env as Record<string, string>;
