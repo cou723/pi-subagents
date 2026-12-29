@@ -123,9 +123,8 @@ export function createRequiredChildExtensionIdentity(requiredPaths: Iterable<str
 }
 
 /**
- * Ids of the required extensions whose file one of `loadedPaths` names. A placed child reports the source paths of the
- * commands and tools its extensions registered; a path matches by file identity, so a symlink or another spelling of the
- * required file counts. A required extension that registers neither a command nor a tool leaves no path to report.
+ * Ids of the required extensions whose file one of `loadedPaths` names. A path matches by file identity, so a symlink or
+ * another spelling of the required file counts.
  */
 export function loadedRequiredExtensionIds(required: RequiredChildExtensionSnapshot, loadedPaths: Iterable<string>): string[] {
 	const identityOf = createRequiredChildExtensionIdentity(required.map(({ path: extensionPath }) => extensionPath));
@@ -135,6 +134,15 @@ export function loadedRequiredExtensionIds(required: RequiredChildExtensionSnaps
 		if (identity !== undefined) loaded.add(identity);
 	}
 	return required.filter(({ path: extensionPath }) => loaded.has(identityOf(extensionPath)!)).map(({ id }) => id);
+}
+
+/**
+ * Paths a pi process was given with `-e`/`--extension`. Pi exits at startup, before any `session_start`, when one of them
+ * is missing or throws while loading, so a process that reached `session_start` has loaded them all. This is the only
+ * evidence for an extension that registers just event handlers, because Pi lists no loaded extensions.
+ */
+export function commandLineExtensionPaths(argv: readonly string[]): string[] {
+	return argv.flatMap((arg, index) => (arg === "-e" || arg === "--extension") && argv[index + 1] !== undefined ? [argv[index + 1]!] : []);
 }
 
 /** Ids in `required` that `reported` (the child's untrusted `extensionIds`) does not name; anything but an array of strings reports nothing. */

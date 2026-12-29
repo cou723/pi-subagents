@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { registerRequiredChildExtensions } from "../../src/api/required-child-extensions.ts";
-import { assertRequiredChildExtensionsAdmitted, loadedRequiredExtensionIds, missingRequiredExtensionIds, resolveRequiredChildExtensions, snapshotRequiredChildExtensions } from "../../src/shared/required-child-extensions.ts";
+import { assertRequiredChildExtensionsAdmitted, commandLineExtensionPaths, loadedRequiredExtensionIds, missingRequiredExtensionIds, resolveRequiredChildExtensions, snapshotRequiredChildExtensions } from "../../src/shared/required-child-extensions.ts";
 import { buildInProcessChildLaunch } from "../../src/runs/shared/child-launch.ts";
 import { resolvePiLaunchToolPlan } from "../../src/runs/shared/child-tool-plan.ts";
 import { buildRunnerChildLaunch } from "../../src/runs/background/runner-child-launch.ts";
@@ -298,6 +298,11 @@ describe("require-for-all-runners admission", () => {
 			assert.deepEqual(loadedRequiredExtensionIds(required, [alias]), ["policy"]);
 			assert.deepEqual(loadedRequiredExtensionIds(required, [other, alias]), ["policy", "review"]);
 		} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+	});
+
+	it("reads the extension paths a pi process was started with, for extensions that register only event handlers", () => {
+		assert.deepEqual(commandLineExtensionPaths(["node", "pi", "--no-skills", "-e", "/a.ts", "--extension", "/b.ts", "-ne", "/c.ts"]), ["/a.ts", "/b.ts"]);
+		assert.deepEqual(commandLineExtensionPaths(["node", "pi", "-e"]), []);
 	});
 
 	it("names every required extension the child did not report, and treats a malformed report as nothing reported", () => {

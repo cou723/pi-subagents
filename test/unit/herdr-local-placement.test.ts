@@ -157,6 +157,12 @@ describe("Herdr placement on this machine (machine 'local' in Herdr)", { skip: p
 			} finally { await child?.dispose(); placed.cleanup(); }
 		});
 
+		it("accepts required extensions that registered nothing when the pane's pi was started with them", async () => {
+			const placed = await place([]); let child: Awaited<ReturnType<typeof createHerdrPiSession>> | undefined; const argv = process.argv;
+			process.argv = [...argv, ...placed.files.flatMap((file) => ["-e", file.path])];
+			try { child = await createHerdrPiSession(placed.launch); } finally { process.argv = argv; await child?.dispose(); placed.cleanup(); }
+		});
+
 		it("closes the pane without configuring or prompting a child that did not report every required extension", async () => {
 			const placed = await place(["policy"]);
 			try {

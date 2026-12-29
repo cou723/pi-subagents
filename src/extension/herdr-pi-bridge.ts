@@ -15,7 +15,7 @@ import { rewriteSubagentPrompt } from "../runs/shared/subagent-prompt-runtime.ts
 import { assertNoToolModifierEntries } from "../runs/shared/child-tool-plan.ts";
 import { resolveExistingReadPaths } from "../shared/settings.ts";
 import { MODEL_ONLY_TOOL } from "../shared/extension-context.ts";
-import { loadedRequiredExtensionIds, snapshotRequiredChildExtensions } from "../shared/required-child-extensions.ts";
+import { commandLineExtensionPaths, loadedRequiredExtensionIds, snapshotRequiredChildExtensions } from "../shared/required-child-extensions.ts";
 import { captureWatchdogDiffBaseline, createWatchdogDiffTool, WATCHDOG_DIFF_TOOL_NAME } from "../watchdog/diff-tool.ts";
 
 interface PendingRequest { operation: "prompt" | "steer" | "follow-up" | "abort" | "supervisor-reply"; text?: string; supervisorId?: string; error?: string }
@@ -109,8 +109,8 @@ export default function registerHerdrPiBridge(pi: ExtensionAPI): void {
 		if (!client || client.destroyed) return;
 		client.write(encodeHerdrPiFrame(record));
 	};
-	// Pi lists no loaded extensions, so a required extension counts as loaded when a command or tool it registered names its file.
-	const loadedExtensionPaths = () => [...pi.getCommands().flatMap((command) => command.source === "extension" ? [command.sourceInfo.path] : []), ...pi.getAllTools().map((tool) => tool.sourceInfo.path)];
+	// Pi lists no loaded extensions, so a required extension counts as loaded when this pi was started with it or a command or tool it registered names its file.
+	const loadedExtensionPaths = () => [...commandLineExtensionPaths(process.argv), ...pi.getCommands().flatMap((command) => command.source === "extension" ? [command.sourceInfo.path] : []), ...pi.getAllTools().map((tool) => tool.sourceInfo.path)];
 	const sendReady = (ctx: BridgeContext) => send({ type: "ready", ...(requiredExtensions ? { extensionIds: loadedRequiredExtensionIds(requiredExtensions, loadedExtensionPaths()) } : {}), packageVersion: packageJson.version, nativeSessionId, sessionFile: ctx.sessionManager?.getSessionFile?.(), cwd: process.cwd(), tools: pi.getActiveTools(), model: ctx.model?.provider && ctx.model.id ? `${ctx.model.provider}/${ctx.model.id}` : undefined, configured, activeRequestId, evidenceCursor, evidenceFloor: journal[0]?.cursor ?? evidenceCursor + 1, initialGit: gitEvidence(process.cwd()) });
 	const sessionId = (ctx: BridgeContext) => ctx.sessionManager?.getSessionId?.();
 
