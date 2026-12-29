@@ -5,6 +5,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import registerHerdrPiBridge from "../../src/extension/herdr-pi-bridge.ts";
+import { SUBAGENT_PARENT_SESSION_ENV } from "../../src/runs/shared/child-runtime-config.ts";
 import type { ChildSessionLaunch } from "../../src/runs/shared/child-session.ts";
 import { resolveMachinePlacement } from "../../src/runs/shared/herdr-machine.ts";
 import { localMachineAccess } from "../../src/runs/shared/local-machine-access.ts";
@@ -162,6 +163,17 @@ describe("Herdr placement on this machine (machine 'local' in Herdr)", { skip: p
 			process.argv = [...argv, ...placed.files.flatMap((file) => ["-e", file.path])];
 			try { child = await createHerdrPiSession(placed.launch); } finally { process.argv = argv; await child?.dispose(); placed.cleanup(); }
 		});
+
+		for (const [root, expected] of [["", "direct-parent"], ["root-session", "root-session"]] as const) {
+			it(`names the ${expected} to the pane when the launching process ${root ? "was given a root session" : "has none of its own"}, so permission asks reach it`, async () => {
+				const restoreRoot = withEnv({ [SUBAGENT_PARENT_SESSION_ENV]: root }); const placed = await place([...ids]); let child: Awaited<ReturnType<typeof createHerdrPiSession>> | undefined;
+				placed.launch.runtime.parentSessionId = "direct-parent";
+				try {
+					child = await createHerdrPiSession(placed.launch);
+					assert.equal(placed.paneEnv()[SUBAGENT_PARENT_SESSION_ENV], expected);
+				} finally { await child?.dispose(); placed.cleanup(); restoreRoot(); }
+			});
+		}
 
 		it("closes the pane without configuring or prompting a child that did not report every required extension", async () => {
 			const placed = await place(["policy"]);

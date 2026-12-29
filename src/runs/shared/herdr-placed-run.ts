@@ -6,7 +6,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import packageJson from "../../../package.json" with { type: "json" };
 import type { HerdrRemoteGitStatus, PlacementMachineReference } from "../../shared/types.ts";
 import type { ChildSession, ChildSessionEvent, ChildSessionFactory, ChildSessionLaunch } from "./child-session.ts";
-import type { ChildRuntimeConfig } from "./child-runtime-config.ts";
+import { SUBAGENT_PARENT_SESSION_ENV, type ChildRuntimeConfig } from "./child-runtime-config.ts";
 import { herdrPaneHost, HerdrPlacedRunOwner } from "./herdr-pane-host.ts";
 import { encodeHerdrPiFrame, HERDR_PI_MAX_ACCEPTANCE_PROMPT_BYTES, HERDR_PI_MODE_ENV, HERDR_PI_PROTOCOL, HERDR_PI_REQUIRED_EXTENSIONS_ENV, HERDR_PI_RUN_ENV, HERDR_PI_RUNTIME_DIR_ENV, HerdrPiFrameDecoder, validateHerdrPiRunId, type HerdrPiFrame } from "./herdr-pi-protocol.ts";
 import { discoverPlacedBridgeManifest, type PlacedBridgeManifest, type PlacedRunOwner } from "./placed-run-owner.ts";
@@ -160,7 +160,10 @@ async function startPlacedPiSession<C extends PlacementSockets>(launch: ChildSes
 	const machine = owner.machine, runId = owner.runId, runtimeDir = owner.runtimeDir, connection = owner.connection;
 	try {
 		let reconnectSession: { reconnect(): Promise<void> } | undefined; const agentName = `pi-${runId.slice(-20)}`;
-		const { owned, terminalId } = await owner.launch({ kind: "pi", name: agentName, args: policy.args, environment: { [HERDR_PI_MODE_ENV]: "1", [HERDR_PI_RUN_ENV]: runId, [HERDR_PI_RUNTIME_DIR_ENV]: runtimeDir, ...(policy.requiredExtensions.length ? { [HERDR_PI_REQUIRED_EXTENSIONS_ENV]: JSON.stringify(policy.requiredExtensions) } : {}) } }, () => owner.subscribe(() => {}, () => void reconnectSession?.reconnect()));
+		// Permission asks travel through session files, so only a pane on this machine can reach the parent. A runner's own
+		// environment names the root session, which has the UI; a nested launch's direct parent may not.
+		const parentSessionId = editsLocalDisk(machine) ? process.env[SUBAGENT_PARENT_SESSION_ENV] || launch.runtime.parentSessionId : undefined;
+		const { owned, terminalId } = await owner.launch({ kind: "pi", name: agentName, args: policy.args, environment: { ...(parentSessionId ? { [SUBAGENT_PARENT_SESSION_ENV]: parentSessionId } : {}), [HERDR_PI_MODE_ENV]: "1", [HERDR_PI_RUN_ENV]: runId, [HERDR_PI_RUNTIME_DIR_ENV]: runtimeDir, ...(policy.requiredExtensions.length ? { [HERDR_PI_REQUIRED_EXTENSIONS_ENV]: JSON.stringify(policy.requiredExtensions) } : {}) } }, () => owner.subscribe(() => {}, () => void reconnectSession?.reconnect()));
 		const manifest = await discoverPlacedBridgeManifest(owner.access, runId, runtimeDir, "The placed Pi did not start the pi-subagents bridge, so its pane was closed. Start pi in a new pane on that machine to see why: it may wait on a prompt (such as a macOS folder-access prompt for the terminal app), exit at startup, or not load the same pi-subagents version as an extension."); if (manifest.protocol !== HERDR_PI_PROTOCOL || manifest.packageVersion !== packageJson.version) throw new Error(`Remote pi-subagents bridge version mismatch (remote ${manifest.packageVersion}, local ${packageJson.version}).`);
 		const bridgeForward = await connection.forwardRemoteSocket(manifest.socketPath, "bridge"); const bridge = new BridgeChannel(bridgeForward.socketPath, runId);
 		const ready = await waitForReadyBridgeFrame(bridge, 15_000, "Remote Pi bridge handshake timed out.");
