@@ -41,11 +41,11 @@ export function serializeHerdrPiLaunch(launch: ChildSessionLaunch): { args: stri
 	// Every child is handed a local session file path; only one that already exists (a fork or a
 	// resumed transcript) asks the pane to restore history. A fresh child's path is never written.
 	if (launch.storage.kind === "file" && fs.existsSync(launch.storage.sessionFile)) throw new Error(PLACED_RESTORE_UNSUPPORTED);
-	// Host-mandatory extensions go only to a pane on this machine, where their paths exist; the pane's pi loads them with `-e`
-	// and the parent checks the child's ready frame before it gets a task. Any other local path still cannot cross.
-	const required = editsLocalDisk(launch.machine) ? (launch.requiredExtensions ?? []).filter((entry) => entry.requireForAllRunners).map(({ id, path: extensionPath }) => ({ id, path: extensionPath })) : [];
-	const requiredPaths = new Set(required.map(({ path: extensionPath }) => extensionPath));
-	if (launch.extensionPaths.some((extensionPath) => !requiredPaths.has(extensionPath)) || (launch.requiredExtensions?.length ?? 0) > required.length) throw new Error("Pane-native remote Pi cannot transfer local extension paths; install/configure pi-subagents on the remote machine.");
+	// Extension paths exist only on this machine, so only a pane here gets them: its pi loads each with `-e`, and the parent
+	// checks the child's ready frame for the host-mandatory ones before it gets a task. No local path crosses to another machine.
+	const sameMachine = editsLocalDisk(launch.machine);
+	const required = sameMachine ? (launch.requiredExtensions ?? []).filter((entry) => entry.requireForAllRunners).map(({ id, path: extensionPath }) => ({ id, path: extensionPath })) : [];
+	if ((!sameMachine && launch.extensionPaths.length > 0) || (launch.requiredExtensions?.length ?? 0) > required.length) throw new Error("Pane-native remote Pi cannot transfer local extension paths; install/configure pi-subagents on the remote machine.");
 	const contract = launch.runtime.requiredExtensions;
 	const contractMatches = contract === undefined || (contract.length === required.length && contract.every((entry) => required.some(({ id, path: extensionPath }) => entry.id === id && entry.path === extensionPath)));
 	if (launch.processEnv && Object.values(launch.processEnv).some((value) => value !== undefined && value !== "__none__")) throw new Error("Pane-native remote Pi cannot transfer local bindings, MCP selections, or process environment.");
@@ -58,7 +58,7 @@ export function serializeHerdrPiLaunch(launch: ChildSessionLaunch): { args: stri
 	if (launch.noSkills) args.push("--no-skills", "--no-prompt-templates");
 	if (launch.noContextFiles) args.push("--no-context-files");
 	if (launch.model) args.push("--model", launch.model);
-	for (const { path: extensionPath } of required) args.push("-e", extensionPath);
+	for (const extensionPath of new Set([...launch.extensionPaths, ...required.map((entry) => entry.path)])) args.push("-e", extensionPath);
 	return { args, requiredExtensions: required, resources: { agent: resources.agent, ...(resources.skills ? { skills: [...resources.skills] } : {}), ...(resources.toolCeiling ? { toolCeiling: [...resources.toolCeiling] } : {}), ...(resources.reads !== undefined ? { reads: resources.reads === false ? false : [...resources.reads] } : {}), ...(resources.acceptancePrompt ? { acceptancePrompt: resources.acceptancePrompt } : {}) } };
 }
 

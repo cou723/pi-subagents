@@ -110,9 +110,14 @@ describe("pane-native Herdr placement public contracts", { skip: process.platfor
 			assert.deepEqual(wire.requiredExtensions, []);
 		});
 
-		it("still refuses a pane away from this machine, an ordinary extension path, and a required contract that does not match the launch", () => {
+		it("also hands an agent's own extension paths to the pane's pi, once each, without naming them as required", () => {
+			const wire = serializeHerdrPiLaunch({ ...placedOn(localMachine, required), extensionPaths: ["~/ext/provider.ts", policyPath, reviewPath] });
+			assert.deepEqual(wire.args, ["--no-skills", "--no-prompt-templates", "-e", "~/ext/provider.ts", "-e", policyPath, "-e", reviewPath]);
+			assert.deepEqual(wire.requiredExtensions.map(({ id }) => id), ["policy", "review"]);
+		});
+
+		it("still refuses a pane away from this machine and a required contract that does not match the launch", () => {
 			assert.throws(() => serializeHerdrPiLaunch(placedOn(machine, required)), /cannot transfer local extension paths/u);
-			assert.throws(() => serializeHerdrPiLaunch({ ...placedOn(localMachine, required), extensionPaths: [policyPath, reviewPath, "/local/private.ts"] }), /cannot transfer local extension paths/u);
 			const built = placedOn(localMachine, required);
 			assert.throws(() => serializeHerdrPiLaunch({ ...built, runtime: { ...built.runtime, requiredExtensions: [{ id: "other", path: policyPath, requireForAllRunners: true }] } }), /required-extension contracts/u);
 		});
